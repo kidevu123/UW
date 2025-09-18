@@ -1,0 +1,1 @@
+Build logs will be produced on your machine and captured by Docker during setup.sh.

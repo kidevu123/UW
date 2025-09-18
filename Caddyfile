@@ -1,0 +1,31 @@
+{
+    email {$EMAIL_FOR_ACME}
+    {$TLS_INTERNAL:0} tls internal
+    servers {
+        protocols h1 h2
+    }
+}
+
+{$DOMAIN} {
+    encode zstd gzip
+    @api path /api* /health
+    handle @api {
+        reverse_proxy api:4000
+    }
+
+    @openwebui path /openwebui* 
+    handle @openwebui {
+        uri strip_prefix /openwebui
+        reverse_proxy openwebui:8080
+    }
+
+    @vocechat path /vocechat* 
+    handle @vocechat {
+        uri strip_prefix /vocechat
+        reverse_proxy vocechat:3009
+    }
+
+    handle {
+        reverse_proxy web:3000
+    }
+}

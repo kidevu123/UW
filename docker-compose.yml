@@ -1,0 +1,144 @@
+version: "3.9"
+services:
+  caddy:
+    image: caddy:2.8.4
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      - DOMAIN=${DOMAIN}
+      - EMAIL_FOR_ACME=${EMAIL_FOR_ACME}
+      - TLS_INTERNAL=${TLS_INTERNAL}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - web
+      - api
+      - openwebui
+      - ollama
+      - vocechat
+      - minio
+
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+
+  minio:
+    image: minio/minio:RELEASE.2025-01-20T00-00-00Z
+    command: server /data --console-address ":9001"
+    restart: unless-stopped
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+
+  web:
+    build: ./services/web
+    restart: unless-stopped
+    environment:
+      NEXT_PUBLIC_API_BASE: https://$${DOMAIN}
+      NEXT_TELEMETRY_DISABLED: "1"
+      DOMAIN: ${DOMAIN}
+      VOCECHAT_URL: ${VOCECHAT_URL}
+    depends_on:
+      - api
+    healthcheck:
+      test: ["CMD", "node", "-e", "http = require('http'); req = http.request({host:'localhost',port:3000,path:'/'}, r=>process.exit(r.statusCode===200?0:1)); req.on('error',()=>process.exit(1)); req.end();"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: ./services/api
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_EXPIRES: ${JWT_EXPIRES}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_HOST: db
+      POSTGRES_PORT: ${POSTGRES_PORT}
+      MINIO_ENDPOINT: minio
+      MINIO_PORT: "9000"
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      MINIO_BUCKET: ${MINIO_BUCKET}
+      REDGIFS_CLIENT_ID: ${REDGIFS_CLIENT_ID}
+      OPENWEBUI_URL: ${OPENWEBUI_URL}
+      OLLAMA_URL: ${OLLAMA_URL}
+      PIPER_REST_URL: ${PIPER_REST_URL}
+      USER1_EMAIL: ${USER1_EMAIL}
+      USER2_EMAIL: ${USER2_EMAIL}
+      ADMIN_EMAIL: ${ADMIN_EMAIL}
+    depends_on:
+      - db
+      - minio
+    healthcheck:
+      test: ["CMD", "node", "-e", "http = require('http'); req = http.request({host:'localhost',port:4000,path:'/health'}, r=>process.exit(r.statusCode===200?0:1)); req.on('error',()=>process.exit(1)); req.end();"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  vocechat:
+    image: privoce/vocechat-server:latest
+    restart: unless-stopped
+    environment:
+      - TZ=UTC
+    volumes:
+      - vocechat_data:/data
+    ports:
+      - "3009:3009"
+
+  ollama:
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    volumes:
+      - ollama_data:/root/.ollama
+    ports:
+      - "11434:11434"
+
+  openwebui:
+    image: ghcr.io/open-webui/open-webui:latest
+    restart: unless-stopped
+    environment:
+      - OLLAMA_BASE_URL=http://ollama:11434
+      - OLLAMA_API_BASE=http://ollama:11434
+    volumes:
+      - openwebui_data:/app/backend/data
+    depends_on:
+      - ollama
+    ports:
+      - "8080:8080"
+
+  piper-rest:
+    image: rhysd/piper-rest:latest
+    # A small REST shim exposing Piper over HTTP: /api/tts { text, voice }
+    restart: unless-stopped
+    environment:
+      - PIPER_MODEL=en_US-lessac-high.onnx
+    ports:
+      - "8081:8081"
+
+volumes:
+  db_data:
+  minio_data:
+  vocechat_data:
+  ollama_data:
+  openwebui_data:
+  caddy_data:
+  caddy_config:
